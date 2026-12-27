@@ -16,6 +16,7 @@ internal sealed class HotkeyManager : IDisposable
     private readonly Dictionary<int, HotkeyCombo> _idToCombo = new();
     private readonly Dictionary<HotkeyCombo, HashSet<string>> _comboToTabIds = new();
     private int _nextId = 1;
+    private bool _suspended;
 
     public event Action<HotkeyCombo, IReadOnlyList<string>>? HotkeyPressed;
 
@@ -50,13 +51,34 @@ internal sealed class HotkeyManager : IDisposable
         }
     }
 
+    /// <summary>Releases every OS registration but keeps the tab bindings. Windows delivers a
+    /// registered combo as WM_HOTKEY instead of a key press, so without this a combo already
+    /// bound to one tab could never be captured for a second tab.</summary>
+    public void Suspend()
+    {
+        if (_suspended) return;
+        _suspended = true;
+        foreach (var id in _idToCombo.Keys)
+            NativeMethods.UnregisterHotKey(_windowHandle, id);
+    }
+
+    public void Resume()
+    {
+        if (!_suspended) return;
+        _suspended = false;
+        foreach (var (id, combo) in _idToCombo)
+            Register(id, combo);
+    }
+
+    private bool Register(int id, HotkeyCombo combo) => NativeMethods.RegisterHotKey(
+        _windowHandle, id, (uint)combo.Modifiers | NativeMethods.MOD_NOREPEAT, (uint)combo.Key);
+
     /// <summary>Registers the new combo before releasing the old one, so a failed rebind
     /// (OS-level conflict) never destroys a tab's previously-working hotkey.</summary>
     public void Rebind(string tabId, HotkeyCombo? oldCombo, HotkeyCombo newCombo)
     {
-        if (oldCombo == newCombo) return;
         Bind(tabId, newCombo);
-        if (oldCombo is { } old) Unbind(tabId, old);
+        if (oldCombo is { } old && old != newCombo) Unbind(tabId, old);
     }
 
     private void EnsureRegistered(HotkeyCombo combo)
@@ -64,9 +86,7 @@ internal sealed class HotkeyManager : IDisposable
         if (_comboToId.ContainsKey(combo)) return;
 
         int id = _nextId++;
-        uint modifiers = (uint)combo.Modifiers | NativeMethods.MOD_NOREPEAT;
-        bool ok = NativeMethods.RegisterHotKey(_windowHandle, id, modifiers, (uint)combo.Key);
-        if (!ok)
+        if (!Register(id, combo))
         {
             throw new InvalidOperationException(
                 $"Could not register hotkey \"{combo}\". It may already be in use by another application.");

@@ -75,11 +75,8 @@ internal sealed class ClickerEngine : IDisposable
             if (waitTicks > 0)
             {
                 double waitMs = waitTicks * 1000.0 / Stopwatch.Frequency;
-                if (waitMs > 2)
-                {
-                    try { Thread.Sleep((int)(waitMs - 1)); }
-                    catch (ArgumentOutOfRangeException) { /* clamp */ }
-                }
+                if (waitMs > 2 && token.WaitHandle.WaitOne((int)(waitMs - 1)))
+                    break;
                 while (sw.ElapsedTicks < nextTick && !token.IsCancellationRequested)
                 {
                     Thread.SpinWait(50);

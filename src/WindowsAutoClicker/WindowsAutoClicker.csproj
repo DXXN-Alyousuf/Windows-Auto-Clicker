@@ -2,10 +2,11 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <Version>1.0.0</Version>
     <AssemblyName>WindowsAutoClicker</AssemblyName>
     <RootNamespace>WindowsAutoClicker</RootNamespace>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

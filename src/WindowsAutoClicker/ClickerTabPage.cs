@@ -20,6 +20,8 @@ internal sealed class ClickerTabPage : TabPage
     private readonly HotkeyManager _hotkeyManager;
     private readonly KeyCapture _keyCapture;
 
+    private readonly GroupBox _grpMode;
+    private readonly GroupBox _grpAction;
     private readonly RadioButton _rbMouse;
     private readonly RadioButton _rbKeyboard;
     private readonly ComboBox _cmbMouseButton;
@@ -46,7 +48,7 @@ internal sealed class ClickerTabPage : TabPage
         Text = settings.TabName;
         Padding = new Padding(10);
 
-        var grpMode = new GroupBox
+        _grpMode = new GroupBox
         {
             Text = "Mode",
             Location = new Point(10, 10),
@@ -63,9 +65,9 @@ internal sealed class ClickerTabPage : TabPage
         _lblKey = new Label { Text = "Key: None", Location = new Point(110, 83), AutoSize = true };
         _btnSetKey = new Button { Text = "Set Key", Location = new Point(220, 78), Width = 100 };
 
-        grpMode.Controls.AddRange(new Control[] { _rbMouse, _cmbMouseButton, _cmbClickType, _rbKeyboard, _lblKey, _btnSetKey });
+        _grpMode.Controls.AddRange(new Control[] { _rbMouse, _cmbMouseButton, _cmbClickType, _rbKeyboard, _lblKey, _btnSetKey });
 
-        var grpAction = new GroupBox
+        _grpAction = new GroupBox
         {
             Text = "Action",
             Location = new Point(10, 135),
@@ -85,7 +87,7 @@ internal sealed class ClickerTabPage : TabPage
         var lblSeconds = new Label { Text = "seconds", Location = new Point(285, 26), AutoSize = true };
         _rbHold = new RadioButton { Text = "Hold down (press and hold until stopped)", Location = new Point(15, 55), AutoSize = true };
 
-        grpAction.Controls.AddRange(new Control[] { _rbRepeat, _numInterval, lblSeconds, _rbHold });
+        _grpAction.Controls.AddRange(new Control[] { _rbRepeat, _numInterval, lblSeconds, _rbHold });
 
         var grpHotkey = new GroupBox
         {
@@ -110,7 +112,7 @@ internal sealed class ClickerTabPage : TabPage
             Font = new Font(Font, FontStyle.Bold)
         };
 
-        Controls.AddRange(new Control[] { grpMode, grpAction, grpHotkey, _btnToggleStart, _lblStatus });
+        Controls.AddRange(new Control[] { _grpMode, _grpAction, grpHotkey, _btnToggleStart, _lblStatus });
 
         WireEvents();
         ApplySettingsToControls();
@@ -137,12 +139,13 @@ internal sealed class ClickerTabPage : TabPage
         _btnSetKey.Click += (_, _) =>
         {
             _btnSetKey.Text = "Press a key...";
-            _keyCapture.BeginCaptureSingleKey(key =>
-            {
-                Settings.KeyboardKey = key;
-                _btnSetKey.Text = "Set Key";
-                _lblKey.Text = $"Key: {key}";
-            });
+            _keyCapture.BeginCaptureSingleKey(
+                key =>
+                {
+                    Settings.KeyboardKey = key;
+                    _lblKey.Text = $"Key: {key}";
+                },
+                () => _btnSetKey.Text = "Set Key");
         };
 
         _rbRepeat.CheckedChanged += (_, _) =>
@@ -163,20 +166,21 @@ internal sealed class ClickerTabPage : TabPage
         _btnSetHotkey.Click += (_, _) =>
         {
             _btnSetHotkey.Text = "Press keys...";
-            _keyCapture.BeginCaptureCombo(combo =>
-            {
-                _btnSetHotkey.Text = "Set Hotkey";
-                try
+            _keyCapture.BeginCaptureCombo(
+                combo =>
                 {
-                    _hotkeyManager.Rebind(Settings.TabId, Settings.Hotkey, combo);
-                    Settings.Hotkey = combo;
-                    _lblHotkey.Text = $"Hotkey: {combo}";
-                }
-                catch (InvalidOperationException ex)
-                {
-                    MessageBox.Show(ex.Message, "Hotkey unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-            });
+                    try
+                    {
+                        _hotkeyManager.Rebind(Settings.TabId, Settings.Hotkey, combo);
+                        Settings.Hotkey = combo;
+                        _lblHotkey.Text = $"Hotkey: {combo}";
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        MessageBox.Show(ex.Message, "Hotkey unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                },
+                () => _btnSetHotkey.Text = "Set Hotkey");
         };
 
         _btnClearHotkey.Click += (_, _) =>
@@ -197,6 +201,11 @@ internal sealed class ClickerTabPage : TabPage
     private void OnEngineRunningStateChanged(bool running)
     {
         if (IsDisposed) return;
+        // Settings are read live by the click thread: changing them mid-hold would release a
+        // different button than was pressed, leaving the original one stuck down.
+        if (running) _keyCapture.Cancel();
+        _grpMode.Enabled = !running;
+        _grpAction.Enabled = !running;
         _btnToggleStart.Text = running ? "Stop" : "Start";
         _lblStatus.Text = running ? "Running" : "Stopped";
         _lblStatus.ForeColor = running ? Color.ForestGreen : Color.Firebrick;
@@ -231,6 +240,10 @@ internal sealed class ClickerTabPage : TabPage
 
         UpdateModeVisibility();
     }
+
+    /// <summary>The saved combo is kept, so it works again once the other app releases it.</summary>
+    public void ShowHotkeyUnavailable() =>
+        _lblHotkey.Text = $"Hotkey: {Settings.Hotkey} (in use)";
 
     /// <summary>Stops the engine and releases this tab's hotkey binding. Call before removing
     /// this tab from the TabControl.</summary>

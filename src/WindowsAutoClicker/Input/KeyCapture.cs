@@ -24,31 +24,45 @@ internal sealed class KeyCapture
 
     private Action<Keys>? _singleKeyCallback;
     private Action<HotkeyCombo>? _comboCallback;
+    private Action? _onEnded;
+
+    public event Action? Started;
+    public event Action? Ended;
 
     public bool IsCapturing => _singleKeyCallback != null || _comboCallback != null;
 
     /// <summary>Keyboard-mode "Set Key": accepts the very first key pressed, including bare
     /// modifier keys (e.g. binding a "sprint" clicker to hold Shift), since only Escape is
     /// reserved to cancel.</summary>
-    public void BeginCaptureSingleKey(Action<Keys> onCaptured)
+    public void BeginCaptureSingleKey(Action<Keys> onCaptured, Action onEnded)
     {
         Cancel();
         _singleKeyCallback = onCaptured;
+        _onEnded = onEnded;
+        Started?.Invoke();
     }
 
     /// <summary>Hotkey "Set Hotkey": filters out lone modifier presses and keeps waiting
     /// until a non-modifier anchor key arrives, since RegisterHotKey requires a real VK
     /// trigger key with modifiers as separate bits.</summary>
-    public void BeginCaptureCombo(Action<HotkeyCombo> onCaptured)
+    public void BeginCaptureCombo(Action<HotkeyCombo> onCaptured, Action onEnded)
     {
         Cancel();
         _comboCallback = onCaptured;
+        _onEnded = onEnded;
+        Started?.Invoke();
     }
 
+    /// <summary>Ends any active capture, whether or not a key arrived.</summary>
     public void Cancel()
     {
+        if (!IsCapturing) return;
         _singleKeyCallback = null;
         _comboCallback = null;
+        var onEnded = _onEnded;
+        _onEnded = null;
+        onEnded?.Invoke();
+        Ended?.Invoke();
     }
 
     /// <summary>Returns true if the key was consumed by an active capture.</summary>
@@ -65,7 +79,7 @@ internal sealed class KeyCapture
             }
 
             var callback = _singleKeyCallback;
-            _singleKeyCallback = null;
+            Cancel();
             callback(baseKey);
             return true;
         }
@@ -91,7 +105,7 @@ internal sealed class KeyCapture
             if (IsWindowsKeyDown()) modifiers |= ModifierKeys.Win;
 
             var callback = _comboCallback;
-            _comboCallback = null;
+            Cancel();
             callback(new HotkeyCombo(baseKey, modifiers));
             return true;
         }

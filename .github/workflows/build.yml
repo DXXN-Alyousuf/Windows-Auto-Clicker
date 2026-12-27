@@ -18,7 +18,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Restore
         run: dotnet restore src/WindowsAutoClicker/WindowsAutoClicker.csproj
@@ -40,6 +40,18 @@ jobs:
         with:
           name: smoke-screenshot
           path: smoke.png
+
+      - name: TEMP screenshot as annotations
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path smoke.png) {
+            $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes('smoke.png'))
+            $n = [Math]::Ceiling($b.Length / 3900)
+            foreach ($i in 0..([Math]::Min($n, 9) - 1)) {
+              Write-Host "::notice title=shot$i of $n::$($b.Substring($i * 3900, [Math]::Min(3900, $b.Length - $i * 3900)))"
+            }
+          }
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

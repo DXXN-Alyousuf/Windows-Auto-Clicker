@@ -14,7 +14,6 @@ internal sealed class MainForm : Form
     private readonly HotkeyManager _hotkeyManager;
     private readonly KeyCapture _keyCapture = new();
     private readonly Dictionary<string, ClickerTabPage> _tabsById = new();
-    private int _tabCounter;
 
     public MainForm()
     {
@@ -31,6 +30,7 @@ internal sealed class MainForm : Form
         toolbar.Controls.AddRange(new Control[] { btnAdd, btnRemove });
 
         _tabControl = new TabControl { Dock = DockStyle.Fill };
+        _tabControl.SelectedIndexChanged += (_, _) => _keyCapture.Cancel();
 
         Controls.Add(_tabControl);
         Controls.Add(toolbar);
@@ -39,6 +39,21 @@ internal sealed class MainForm : Form
         // as soon as the user sets the first hotkey (no need to wait for OnLoad/Shown).
         _hotkeyManager = new HotkeyManager(Handle);
         _hotkeyManager.HotkeyPressed += OnHotkeyPressed;
+        _keyCapture.Started += _hotkeyManager.Suspend;
+        _keyCapture.Ended += _hotkeyManager.Resume;
+
+        // Layout coordinates above are for 96 DPI; scale them for 125%, 150% and so on.
+        float scale = DeviceDpi / 96f;
+        toolbar.Scale(new SizeF(scale, scale));
+        MinimumSize = new Size((int)(520 * scale), (int)(480 * scale));
+        Size = new Size((int)(540 * scale), (int)(520 * scale));
+    }
+
+    /// <summary>Hotkeys are off during a capture, so never leave one pending in the background.</summary>
+    protected override void OnDeactivate(EventArgs e)
+    {
+        _keyCapture.Cancel();
+        base.OnDeactivate(e);
     }
 
     protected override void OnLoad(EventArgs e)
@@ -63,11 +78,17 @@ internal sealed class MainForm : Form
 
     private void AddTab(ClickerSettings settings, bool isRestoring = false)
     {
-        _tabCounter++;
         if (!isRestoring)
-            settings.TabName = $"Clicker {_tabCounter}";
+        {
+            // Lowest unused number, so names never repeat after a removal and relaunch.
+            int number = 1;
+            while (_tabsById.Values.Any(p => p.Settings.TabName == $"Clicker {number}")) number++;
+            settings.TabName = $"Clicker {number}";
+        }
 
         var page = new ClickerTabPage(settings, _hotkeyManager, _keyCapture);
+        float scale = DeviceDpi / 96f;
+        page.Scale(new SizeF(scale, scale));
         _tabsById[settings.TabId] = page;
         _tabControl.TabPages.Add(page);
         _tabControl.SelectedTab = page;
@@ -80,9 +101,8 @@ internal sealed class MainForm : Form
             }
             catch (InvalidOperationException)
             {
-                // Combo is now owned by another application since last run; drop it
-                // rather than block startup.
-                settings.Hotkey = null;
+                // Another application owns the combo right now; don't block startup.
+                page.ShowHotkeyUnavailable();
             }
         }
     }
@@ -97,6 +117,7 @@ internal sealed class MainForm : Form
             return;
         }
 
+        _keyCapture.Cancel();
         page.Detach();
         _tabsById.Remove(page.Settings.TabId);
         _tabControl.TabPages.Remove(page);
@@ -141,8 +162,9 @@ internal sealed class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        _keyCapture.Cancel();
         var config = new AppConfig();
-        foreach (var page in _tabsById.Values)
+        foreach (var page in _tabControl.TabPages.OfType<ClickerTabPage>())
         {
             page.Engine.Stop();
             config.Clickers.Add(page.Settings);
