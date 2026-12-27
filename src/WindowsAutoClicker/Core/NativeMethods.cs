@@ -22,6 +22,31 @@ internal static class NativeMethods
     [DllImport("winmm.dll", EntryPoint = "timeEndPeriod")]
     public static extern uint TimeEndPeriod(uint uMilliseconds);
 
+    public static void KeepTimerResolutionWhenMinimized()
+    {
+        const int processPowerThrottling = 4;
+        // Version 1; control IGNORE_TIMER_RESOLUTION (0x4); state 0 = never ignore it.
+        var state = new PowerThrottlingState { Version = 1, ControlMask = 0x4, StateMask = 0 };
+        // Fails harmlessly on Windows versions that don't know the flag.
+        SetProcessInformation(GetCurrentProcess(), processPowerThrottling, ref state,
+            Marshal.SizeOf<PowerThrottlingState>());
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PowerThrottlingState
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetProcessInformation(IntPtr process, int infoClass,
+        ref PowerThrottlingState info, int size);
+
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
 

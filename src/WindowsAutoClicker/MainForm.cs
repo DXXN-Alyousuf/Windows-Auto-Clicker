@@ -63,6 +63,8 @@ internal sealed class MainForm : Form
         // Raises Windows' global timer resolution from ~15.6ms to ~1ms so ClickerEngine's
         // Thread.Sleep calls can hit the 0.01s interval floor accurately.
         NativeMethods.TimeBeginPeriod(1);
+        // Windows 11 otherwise ignores that request while the window is minimized.
+        NativeMethods.KeepTimerResolutionWhenMinimized();
 
         var config = ConfigStore.Load();
         if (config.Clickers.Count == 0)
@@ -129,17 +131,17 @@ internal sealed class MainForm : Form
     /// bound tab is already on. Tabs never toggle independently of their hotkey group.</summary>
     private void OnHotkeyPressed(HotkeyCombo combo, IReadOnlyList<string> tabIds)
     {
-        var engines = tabIds
+        var pages = tabIds
             .Where(_tabsById.ContainsKey)
-            .Select(id => _tabsById[id].Engine)
+            .Select(id => _tabsById[id])
             .ToList();
-        if (engines.Count == 0) return;
+        if (pages.Count == 0) return;
 
-        bool turnOn = engines.Any(e => !e.IsRunning);
-        foreach (var engine in engines)
+        bool turnOn = pages.Any(p => !p.Engine.IsRunning);
+        foreach (var page in pages)
         {
-            if (turnOn && !engine.IsRunning) engine.Start();
-            else if (!turnOn && engine.IsRunning) engine.Stop();
+            if (turnOn && !page.Engine.IsRunning) page.Start();
+            else if (!turnOn && page.Engine.IsRunning) page.Engine.Stop();
         }
     }
 
@@ -167,6 +169,7 @@ internal sealed class MainForm : Form
         foreach (var page in _tabControl.TabPages.OfType<ClickerTabPage>())
         {
             page.Engine.Stop();
+            page.CommitEdits();
             config.Clickers.Add(page.Settings);
         }
         ConfigStore.Save(config);

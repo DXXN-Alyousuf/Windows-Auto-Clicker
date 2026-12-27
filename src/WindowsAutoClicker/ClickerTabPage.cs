@@ -14,6 +14,10 @@ namespace WindowsAutoClicker;
 /// </summary>
 internal sealed class ClickerTabPage : TabPage
 {
+    // Clicking Start leaves the cursor on the button, which is now "Stop": without a delay the
+    // first simulated click would stop the clicker again. Hotkey starts are instant.
+    private const int ButtonStartDelayMs = 2000;
+
     public ClickerSettings Settings { get; }
     public ClickerEngine Engine { get; }
 
@@ -49,7 +53,7 @@ internal sealed class ClickerTabPage : TabPage
         Padding = new Padding(10);
         // Anchored controls keep their distance from the edge the page had when they were added,
         // so give it the design size first; the default 200px would push them off the window.
-        Size = new Size(480, 360);
+        Size = new Size(480, 380);
 
         _grpMode = new GroupBox
         {
@@ -100,8 +104,8 @@ internal sealed class ClickerTabPage : TabPage
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
         };
         _lblHotkey = new Label { Text = "Hotkey: None", Location = new Point(15, 30), AutoSize = true };
-        _btnSetHotkey = new Button { Text = "Set Hotkey", Location = new Point(170, 25), Width = 100 };
-        _btnClearHotkey = new Button { Text = "Clear", Location = new Point(280, 25), Width = 70 };
+        _btnSetHotkey = new Button { Text = "Set Hotkey", Location = new Point(270, 25), Width = 100 };
+        _btnClearHotkey = new Button { Text = "Clear", Location = new Point(380, 25), Width = 70 };
 
         grpHotkey.Controls.AddRange(new Control[] { _lblHotkey, _btnSetHotkey, _btnClearHotkey });
 
@@ -115,7 +119,15 @@ internal sealed class ClickerTabPage : TabPage
             Font = new Font(Font, FontStyle.Bold)
         };
 
-        Controls.AddRange(new Control[] { _grpMode, _grpAction, grpHotkey, _btnToggleStart, _lblStatus });
+        var lblDelayHint = new Label
+        {
+            Text = "The Start button waits 2 seconds so you can move the mouse. Hotkeys start at once.",
+            Location = new Point(10, 355),
+            AutoSize = true,
+            ForeColor = SystemColors.GrayText
+        };
+
+        Controls.AddRange(new Control[] { _grpMode, _grpAction, grpHotkey, _btnToggleStart, _lblStatus, lblDelayHint });
 
         WireEvents();
         ApplySettingsToControls();
@@ -164,6 +176,8 @@ internal sealed class ClickerTabPage : TabPage
             UpdateActionVisibility();
         };
 
+        // Accept a comma as the decimal separator too.
+        _numInterval.KeyPress += (_, e) => { if (e.KeyChar == ',') e.KeyChar = '.'; };
         _numInterval.ValueChanged += (_, _) => Settings.IntervalSeconds = (double)_numInterval.Value;
 
         _btnSetHotkey.Click += (_, _) =>
@@ -197,9 +211,19 @@ internal sealed class ClickerTabPage : TabPage
         _btnToggleStart.Click += (_, _) =>
         {
             if (Engine.IsRunning) Engine.Stop();
-            else Engine.Start();
+            else Start(ButtonStartDelayMs);
         };
     }
+
+    public void Start(int delayMs = 0)
+    {
+        CommitEdits();
+        Engine.Start(delayMs);
+    }
+
+    /// <summary>A typed interval is only applied when the box loses focus; reading Value
+    /// applies it now.</summary>
+    public void CommitEdits() => Settings.IntervalSeconds = (double)_numInterval.Value;
 
     private void OnEngineRunningStateChanged(bool running)
     {

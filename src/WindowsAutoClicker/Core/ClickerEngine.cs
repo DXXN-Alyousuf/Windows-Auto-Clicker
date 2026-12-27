@@ -27,13 +27,13 @@ internal sealed class ClickerEngine : IDisposable
         _settings = settings;
     }
 
-    public void Start()
+    public void Start(int delayMs = 0)
     {
         if (IsRunning) return;
 
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
-        _thread = new Thread(() => RunLoop(token)) { IsBackground = true };
+        _thread = new Thread(() => RunLoop(token, delayMs)) { IsBackground = true };
         IsRunning = true;
         _thread.Start();
         RunningStateChanged?.Invoke(true);
@@ -52,8 +52,10 @@ internal sealed class ClickerEngine : IDisposable
         RunningStateChanged?.Invoke(false);
     }
 
-    private void RunLoop(CancellationToken token)
+    private void RunLoop(CancellationToken token, int delayMs)
     {
+        if (delayMs > 0 && token.WaitHandle.WaitOne(delayMs)) return;
+
         if (_settings.ActionType == ActionType.Hold)
         {
             PressDown();

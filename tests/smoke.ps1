@@ -10,6 +10,8 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, Sy
 Add-Type -Namespace Smoke -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
 '@
 
 $configDir = Join-Path $env:APPDATA 'WindowsAutoClicker'
@@ -128,11 +130,39 @@ try {
         Check ([bool](Find-Name $window '^Stopped$')) "shared hotkey stops $tab"
     }
 
+    # A real mouse click on Start must not be undone by the clicker's own first click.
+    Select-Tab $window 'Clicker 1'
+    (Find-Name $window '^Mouse$').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Focus-App $app
+    $start = (Find-Name $window '^Start$').Current.BoundingRectangle
+    [Smoke.Native]::SetCursorPos([int]($start.X + $start.Width / 2), [int]($start.Y + $start.Height / 2)) | Out-Null
+    [Smoke.Native]::mouse_event(0x2, 0, 0, 0, [UIntPtr]::Zero)
+    [Smoke.Native]::mouse_event(0x4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+    # Move to empty space inside the window while the start delay runs.
+    [Smoke.Native]::SetCursorPos([int]($bounds.X + $bounds.Width / 2), [int]($bounds.Bottom - 30)) | Out-Null
+    Start-Sleep -Seconds 3
+    Check ([bool](Find-Name $window '^Running$')) 'Start button keeps a mouse clicker running'
+    Click-Button $window 'Stop'
+    Check ([bool](Find-Name $window '^Stopped$')) 'Stop button stops it'
+
+    # A typed interval (with a comma) applies on a hotkey start without leaving the box.
+    Focus-App $app
+    $edit = Get-Elements $window |
+        Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit } |
+        Select-Object -Last 1
+    $edit.SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait('{HOME}+{END}0,25')
+    Start-Sleep -Milliseconds 300
+    Send-Hotkey
+    Send-Hotkey
+
     $app.CloseMainWindow() | Out-Null
     Check ($app.WaitForExit(10000)) 'app closes'
 
     $saved = Get-Content $configPath -Raw | ConvertFrom-Json
     Check (@($saved.Clickers | Where-Object { $_.Hotkey }).Count -eq 2) 'both hotkeys are saved'
+    Check ($saved.Clickers[0].IntervalSeconds -eq 0.25) "typed interval 0,25 is applied (got $($saved.Clickers[0].IntervalSeconds))"
     Check (($saved.Clickers.TabName -join ',') -eq 'Clicker 1,Clicker 2') 'tab order is saved'
 
     $app = Start-App
