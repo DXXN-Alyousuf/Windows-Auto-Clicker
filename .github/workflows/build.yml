@@ -8,6 +8,9 @@ on:
     branches: [ main ]
   workflow_dispatch: {}
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -20,6 +23,12 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Version
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { '1.0.0' }
+          "APP_VERSION=$v" >> $env:GITHUB_ENV
+
       - name: Restore
         run: dotnet restore src/WindowsAutoClicker/WindowsAutoClicker.csproj
 
@@ -28,11 +37,33 @@ jobs:
           dotnet publish src/WindowsAutoClicker/WindowsAutoClicker.csproj
           -c Release -r win-x64 --self-contained true
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:Version=${{ env.APP_VERSION }}
           -o publish
 
       - name: Smoke test
         shell: pwsh
         run: tests/smoke.ps1 -Exe publish/WindowsAutoClicker.exe -Screenshot smoke.png
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:APP_VERSION" installer\WindowsAutoClicker.iss
+          if ($LASTEXITCODE) { throw "ISCC failed with $LASTEXITCODE" }
+
+      - name: Test installer
+        shell: pwsh
+        run: |
+          $silent = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          $setup = Start-Process publish\WindowsAutoClicker-Setup.exe -ArgumentList $silent -Wait -PassThru
+          if ($setup.ExitCode) { throw "Setup exited with $($setup.ExitCode)" }
+          $dir = "$env:LOCALAPPDATA\Programs\Windows Auto Clicker"
+          if (-not (Test-Path "$dir\WindowsAutoClicker.exe")) { throw 'App was not installed' }
+          tests/smoke.ps1 -Exe "$dir\WindowsAutoClicker.exe" -Screenshot smoke-installed.png
+          Start-Process "$dir\unins000.exe" -ArgumentList $silent -Wait
+          Start-Sleep -Seconds 5
+          if (Test-Path "$dir\WindowsAutoClicker.exe") { throw 'Uninstall left the app behind' }
 
       - name: Upload screenshot
         if: always()
@@ -57,12 +88,22 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: WindowsAutoClicker-win-x64
-          path: publish/WindowsAutoClicker.exe
+          path: publish/*.exe
 
       - name: Create Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: publish/WindowsAutoClicker.exe
+          files: |
+            publish/WindowsAutoClicker.exe
+            publish/WindowsAutoClicker-Setup.exe
+          body: |
+            **Download one of these:**
+            - `WindowsAutoClicker.exe`: portable, just double-click it.
+            - `WindowsAutoClicker-Setup.exe`: installs for your user account (no admin needed), with a Start menu entry and uninstaller.
+
+            Windows 10/11 64-bit. No .NET install needed.
+
+            The files are not code-signed, so Windows SmartScreen may warn on first run: click **More info**, then **Run anyway**.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
