@@ -47,6 +47,9 @@ internal sealed class ClickerTabPage : TabPage
 
         Text = settings.TabName;
         Padding = new Padding(10);
+        // Anchored controls keep their distance from the edge the page had when they were added,
+        // so give it the design size first; the default 200px would push them off the window.
+        Size = new Size(480, 360);
 
         _grpMode = new GroupBox
         {
